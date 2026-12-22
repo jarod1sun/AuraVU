@@ -76,7 +76,9 @@ class MainActivity : ComponentActivity() {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onSelectMode = viewModel::setMeterMode,
-                    onUpdateConfig = viewModel::updateConfig,
+                    onUpdateConfig = { transform -> viewModel.updateConfig(immediate = true, transform = transform) },
+                    onUpdateSlider = { transform -> viewModel.updateConfig(immediate = false, transform = transform) },
+                    onFlushConfig = viewModel::flushConfigSync,
                     onApplyPreset = viewModel::applyPreset,
                     onResetPeaks = viewModel::resetPeaks,
                     onResetDefaults = viewModel::resetDefaults
@@ -95,7 +97,13 @@ class MainActivity : ComponentActivity() {
         viewModel.startCapture()
     }
 
+    override fun onPause() {
+        viewModel.flushConfigSync()
+        super.onPause()
+    }
+
     override fun onStop() {
+        viewModel.flushConfigSync()
         super.onStop()
         viewModel.stopCapture()
     }

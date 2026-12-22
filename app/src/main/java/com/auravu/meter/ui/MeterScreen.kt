@@ -79,6 +79,8 @@ fun MeterScreen(
     onRequestMicPermission: () -> Unit,
     onSelectMode: (MeterMode) -> Unit,
     onUpdateConfig: ((MeterConfig) -> MeterConfig) -> Unit,
+    onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
+    onFlushConfig: () -> Unit,
     onApplyPreset: (ThemePreset) -> Unit,
     onResetPeaks: () -> Unit,
     onResetDefaults: () -> Unit
@@ -136,10 +138,15 @@ fun MeterScreen(
                     TuningPanel(
                         config = config,
                         onUpdate = onUpdateConfig,
+                        onUpdateSlider = onUpdateSlider,
+                        onFlushConfig = onFlushConfig,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
                         onOpenAbout = { aboutOpen = true },
-                        onClose = { tuningOpen = false },
+                        onClose = {
+                            onFlushConfig()
+                            tuningOpen = false
+                        },
                         modifier = Modifier
                             .width(340.dp)
                             .fillMaxHeight()
@@ -172,10 +179,15 @@ fun MeterScreen(
                     TuningPanel(
                         config = config,
                         onUpdate = onUpdateConfig,
+                        onUpdateSlider = onUpdateSlider,
+                        onFlushConfig = onFlushConfig,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
                         onOpenAbout = { aboutOpen = true },
-                        onClose = { tuningOpen = false },
+                        onClose = {
+                            onFlushConfig()
+                            tuningOpen = false
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }

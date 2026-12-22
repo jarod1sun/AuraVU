@@ -8,13 +8,56 @@ import com.auravu.meter.model.MeterMode
 import com.auravu.meter.model.OrientationMode
 import com.auravu.meter.model.ScopeDisplayMode
 import com.auravu.meter.model.ThemePreset
+import java.io.File
 
+/**
+ * Dual-layer synchronous settings repository:
+ * 1. Primary: atomic fsync-ed Properties file under app filesDir (`auravu_config.properties`)
+ * 2. Mirror: synchronous `SharedPreferences.commit()` backup
+ *
+ * This prevents parameter loss when Android kills the app immediately after
+ * swiping away from Recents while async `SharedPreferences.apply()` writes are still queued.
+ */
 class SettingsRepository(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("auravu_meter_settings", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("auravu_meter_settings", Context.MODE_PRIVATE)
+    private val configFile = File(appContext.filesDir, "auravu_config.properties")
+    private val lock = Any()
 
-    fun load(): MeterConfig {
+    fun load(): MeterConfig = synchronized(lock) {
+        // 1. Prefer the atomic fsync-ed config file
+        MeterConfigCodec.readFile(configFile)?.let { return it }
+
+        // 2. Fallback to SharedPreferences (migrates existing installs cleanly)
+        if (prefs.all.isNotEmpty()) {
+            val migrated = loadFromPrefs()
+            try {
+                MeterConfigCodec.writeAtomic(configFile, migrated)
+            } catch (_: Exception) {
+            }
+            return migrated
+        }
+
+        return MeterConfig()
+    }
+
+    /**
+     * Synchronously flushes [config] to both the atomic disk file and SharedPreferences.
+     */
+    fun saveSync(config: MeterConfig) = synchronized(lock) {
+        try {
+            MeterConfigCodec.writeAtomic(configFile, config)
+        } catch (_: Exception) {
+        }
+        try {
+            writeToPrefs(config).commit()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadFromPrefs(): MeterConfig {
         val default = MeterConfig()
         val presetName = prefs.getString("theme_preset", default.themePreset.name)
         val preset = ThemePreset.entries.find { it.name == presetName } ?: default.themePreset
@@ -36,6 +79,10 @@ class SettingsRepository(context: Context) {
         val bandCount = prefs.getInt("band_count", default.bandCount)
             .let { if (it in listOf(12, 20, 31)) it else default.bandCount }
 
+        val minDb = prefs.getFloat("min_db", default.minDb).coerceIn(-72f, -24f)
+        val maxDb = prefs.getFloat("max_db", default.maxDb).coerceIn(-12f, 0f)
+            .coerceAtLeast(minDb + 12f)
+
         return MeterConfig(
             meterMode = meterMode,
             channelMode = channelMode,
@@ -56,8 +103,8 @@ class SettingsRepository(context: Context) {
             peakFallSpeed = prefs.getFloat("peak_fall_speed", default.peakFallSpeed)
                 .coerceIn(0.1f, 2.0f),
             afterglow = prefs.getFloat("afterglow", default.afterglow).coerceIn(0f, 1f),
-            minDb = prefs.getFloat("min_db", default.minDb).coerceIn(-72f, -24f),
-            maxDb = prefs.getFloat("max_db", default.maxDb).coerceIn(-12f, 0f),
+            minDb = minDb,
+            maxDb = maxDb,
             inputGainDb = prefs.getFloat("input_gain_db", default.inputGainDb).coerceIn(-12f, 30f),
             bandCount = bandCount,
             vuDamping = prefs.getFloat("vu_damping", default.vuDamping).coerceIn(0.2f, 1f),
@@ -73,38 +120,35 @@ class SettingsRepository(context: Context) {
         )
     }
 
-    fun save(config: MeterConfig) {
-        prefs.edit()
-            .putString("meter_mode", config.meterMode.name)
-            .putString("channel_mode", config.channelMode.name)
-            .putString("orientation_mode", config.orientationMode.name)
-            .putString("theme_preset", config.themePreset.name)
-            .putBoolean("use_custom_colors", config.useCustomColors)
-            .putLong("dial_bg_color", config.dialBackgroundColor)
-            .putLong("primary_color", config.primaryColor)
-            .putLong("mid_color", config.midColor)
-            .putLong("peak_color", config.peakColor)
-            .putLong("scale_color", config.scaleColor)
-            .putLong("needle_color", config.needleColor)
-            .putFloat("backlight_intensity", config.backlightIntensity)
-            .putFloat("attack_ms", config.attackMs)
-            .putFloat("release_ms", config.releaseMs)
-            .putFloat("peak_hold_ms", config.peakHoldMs)
-            .putFloat("peak_fall_speed", config.peakFallSpeed)
-            .putFloat("afterglow", config.afterglow)
-            .putFloat("min_db", config.minDb)
-            .putFloat("max_db", config.maxDb)
-            .putFloat("input_gain_db", config.inputGainDb)
-            .putInt("band_count", config.bandCount)
-            .putFloat("vu_damping", config.vuDamping)
-            .putFloat("lufs_target", config.lufsTarget)
-            .putString("scope_display_mode", config.scopeDisplayMode.name)
-            .putFloat("scope_timebase_ms", config.scopeTimebaseMs)
-            .putFloat("scope_gain", config.scopeGain)
-            .putBoolean("glass_reflection", config.glassReflection)
-            .putBoolean("keep_screen_on", config.keepScreenOn)
-            .putBoolean("show_numeric_readout", config.showNumericReadout)
-            .putBoolean("demo_mode", config.demoMode)
-            .apply()
-    }
+    private fun writeToPrefs(config: MeterConfig): SharedPreferences.Editor = prefs.edit()
+        .putString("meter_mode", config.meterMode.name)
+        .putString("channel_mode", config.channelMode.name)
+        .putString("orientation_mode", config.orientationMode.name)
+        .putString("theme_preset", config.themePreset.name)
+        .putBoolean("use_custom_colors", config.useCustomColors)
+        .putLong("dial_bg_color", config.dialBackgroundColor)
+        .putLong("primary_color", config.primaryColor)
+        .putLong("mid_color", config.midColor)
+        .putLong("peak_color", config.peakColor)
+        .putLong("scale_color", config.scaleColor)
+        .putLong("needle_color", config.needleColor)
+        .putFloat("backlight_intensity", config.backlightIntensity)
+        .putFloat("attack_ms", config.attackMs)
+        .putFloat("release_ms", config.releaseMs)
+        .putFloat("peak_hold_ms", config.peakHoldMs)
+        .putFloat("peak_fall_speed", config.peakFallSpeed)
+        .putFloat("afterglow", config.afterglow)
+        .putFloat("min_db", config.minDb)
+        .putFloat("max_db", config.maxDb)
+        .putFloat("input_gain_db", config.inputGainDb)
+        .putInt("band_count", config.bandCount)
+        .putFloat("vu_damping", config.vuDamping)
+        .putFloat("lufs_target", config.lufsTarget)
+        .putString("scope_display_mode", config.scopeDisplayMode.name)
+        .putFloat("scope_timebase_ms", config.scopeTimebaseMs)
+        .putFloat("scope_gain", config.scopeGain)
+        .putBoolean("glass_reflection", config.glassReflection)
+        .putBoolean("keep_screen_on", config.keepScreenOn)
+        .putBoolean("show_numeric_readout", config.showNumericReadout)
+        .putBoolean("demo_mode", config.demoMode)
 }

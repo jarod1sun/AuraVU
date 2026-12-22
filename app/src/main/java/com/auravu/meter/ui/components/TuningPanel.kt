@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,9 +34,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,14 +100,16 @@ private val SCALE_COLOR_SWATCHES = listOf(
 
 /**
  * Real-time Hi-Fi effect tuning console organized into 3 clean tabs:
- * 1. 色彩外观 (Presets, custom dial/needle/peak/scale colors, backlight, glass)
- * 2. 动态阻尼 (Fade-in attack, fade-out release, peak hold, afterglow, needle damping)
- * 3. 范围音频 (Dynamic range min/max dB, mic gain, channel mode, band count, orientation, desktop)
+ * 1. 表头色彩 (Presets, custom dial/needle/peak/scale colors, backlight, glass)
+ * 2. 淡入淡出 (Fade-in attack, fade-out release, peak hold, afterglow, needle damping)
+ * 3. 动态与设置 (Dynamic range min/max dB, mic gain, LUFS target, scope settings, orientation)
  */
 @Composable
 fun TuningPanel(
     config: MeterConfig,
     onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
+    onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
+    onFlushConfig: () -> Unit,
     onApplyPreset: (ThemePreset) -> Unit,
     onResetDefaults: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -112,6 +117,7 @@ fun TuningPanel(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var confirmResetOpen by remember { mutableStateOf(false) }
     val tabs = listOf("表头色彩", "淡入淡出", "动态与设置")
 
     Column(
@@ -126,12 +132,19 @@ fun TuningPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "效果调谐台",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFEAF2FA)
-            )
+            Column {
+                Text(
+                    text = "效果调谐台",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFEAF2FA)
+                )
+                Text(
+                    text = "参数修改自动实时保存",
+                    fontSize = 10.sp,
+                    color = Color(0xFF8194A8)
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenAbout) {
                     Icon(
@@ -140,7 +153,7 @@ fun TuningPanel(
                         tint = Color(0xFFAAB8C8)
                     )
                 }
-                IconButton(onClick = onResetDefaults) {
+                IconButton(onClick = { confirmResetOpen = true }) {
                     Icon(
                         imageVector = Icons.Rounded.RestartAlt,
                         contentDescription = "恢复默认",
@@ -190,19 +203,50 @@ fun TuningPanel(
                 0 -> AppearanceTab(
                     config = config,
                     onUpdate = onUpdate,
+                    onUpdateSlider = onUpdateSlider,
+                    onFlushConfig = onFlushConfig,
                     onApplyPreset = onApplyPreset
                 )
                 1 -> BallisticsTab(
                     config = config,
-                    onUpdate = onUpdate
+                    onUpdateSlider = onUpdateSlider,
+                    onFlushConfig = onFlushConfig
                 )
                 2 -> AudioAndDisplayTab(
                     config = config,
-                    onUpdate = onUpdate
+                    onUpdate = onUpdate,
+                    onUpdateSlider = onUpdateSlider,
+                    onFlushConfig = onFlushConfig
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (confirmResetOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmResetOpen = false },
+            containerColor = Color(0xFF151C27),
+            titleContentColor = Color(0xFFF0F6FC),
+            textContentColor = Color(0xFFB5C4D4),
+            title = { Text("恢复默认参数？", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = { Text("将重置所有表盘配色、动态范围、淡入淡出与示波器参数为初始默认值。", fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetOpen = false
+                        onResetDefaults()
+                    }
+                ) {
+                    Text("确认重置", color = config.activePeak, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetOpen = false }) {
+                    Text("取消", color = Color(0xFF9EB0C4))
+                }
+            }
+        )
     }
 }
 
@@ -210,6 +254,8 @@ fun TuningPanel(
 private fun AppearanceTab(
     config: MeterConfig,
     onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
+    onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
+    onFlushConfig: () -> Unit,
     onApplyPreset: (ThemePreset) -> Unit
 ) {
     SectionLabel("经典 Hi-Fi 表头预设")
@@ -310,7 +356,8 @@ private fun AppearanceTab(
         value = config.backlightIntensity,
         range = 0f..1f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(backlightIntensity = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(backlightIntensity = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     ToggleRow(
@@ -324,7 +371,8 @@ private fun AppearanceTab(
 @Composable
 private fun BallisticsTab(
     config: MeterConfig,
-    onUpdate: ((MeterConfig) -> MeterConfig) -> Unit
+    onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
+    onFlushConfig: () -> Unit
 ) {
     TuningSlider(
         label = "淡入响应时间 (Attack)",
@@ -332,7 +380,8 @@ private fun BallisticsTab(
         value = config.attackMs,
         range = 5f..250f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(attackMs = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(attackMs = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -341,7 +390,8 @@ private fun BallisticsTab(
         value = config.releaseMs,
         range = 60f..1600f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(releaseMs = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(releaseMs = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -350,7 +400,8 @@ private fun BallisticsTab(
         value = config.afterglow,
         range = 0f..1f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(afterglow = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(afterglow = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -359,7 +410,8 @@ private fun BallisticsTab(
         value = config.peakHoldMs,
         range = 0f..3000f,
         accent = config.activePeak,
-        onValueChange = { v -> onUpdate { it.copy(peakHoldMs = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(peakHoldMs = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -368,7 +420,8 @@ private fun BallisticsTab(
         value = config.peakFallSpeed,
         range = 0.1f..2.0f,
         accent = config.activePeak,
-        onValueChange = { v -> onUpdate { it.copy(peakFallSpeed = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(peakFallSpeed = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -377,14 +430,17 @@ private fun BallisticsTab(
         value = config.vuDamping,
         range = 0.25f..1.0f,
         accent = config.activeMid,
-        onValueChange = { v -> onUpdate { it.copy(vuDamping = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(vuDamping = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 }
 
 @Composable
 private fun AudioAndDisplayTab(
     config: MeterConfig,
-    onUpdate: ((MeterConfig) -> MeterConfig) -> Unit
+    onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
+    onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
+    onFlushConfig: () -> Unit
 ) {
     TuningSlider(
         label = "麦克风输入增益 / 灵敏度",
@@ -392,7 +448,8 @@ private fun AudioAndDisplayTab(
         value = config.inputGainDb,
         range = -12f..30f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(inputGainDb = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(inputGainDb = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -402,11 +459,12 @@ private fun AudioAndDisplayTab(
         range = -72f..-24f,
         accent = config.activePrimary,
         onValueChange = { v ->
-            onUpdate {
+            onUpdateSlider {
                 val safeMin = minOf(v, it.maxDb - 12f)
                 it.copy(minDb = safeMin)
             }
-        }
+        },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -416,11 +474,12 @@ private fun AudioAndDisplayTab(
         range = -12f..0f,
         accent = config.activePeak,
         onValueChange = { v ->
-            onUpdate {
+            onUpdateSlider {
                 val safeMax = maxOf(v, it.minDb + 12f)
                 it.copy(maxDb = safeMax)
             }
-        }
+        },
+        onValueChangeFinished = onFlushConfig
     )
 
     SectionLabel("声道指示模式")
@@ -487,7 +546,8 @@ private fun AudioAndDisplayTab(
         value = config.scopeTimebaseMs,
         range = 4f..32f,
         accent = config.activePrimary,
-        onValueChange = { v -> onUpdate { it.copy(scopeTimebaseMs = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(scopeTimebaseMs = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     TuningSlider(
@@ -496,7 +556,8 @@ private fun AudioAndDisplayTab(
         value = config.scopeGain,
         range = 0.5f..5.0f,
         accent = config.activeMid,
-        onValueChange = { v -> onUpdate { it.copy(scopeGain = v) } }
+        onValueChange = { v -> onUpdateSlider { it.copy(scopeGain = v) } },
+        onValueChangeFinished = onFlushConfig
     )
 
     SectionLabel("屏幕方向 (竖屏 / 横屏)")
@@ -586,7 +647,8 @@ private fun TuningSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     accent: Color,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
 ) {
     Column {
         Row(
@@ -605,6 +667,7 @@ private fun TuningSlider(
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = accent,
