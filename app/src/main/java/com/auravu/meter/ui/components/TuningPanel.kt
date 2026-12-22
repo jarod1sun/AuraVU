@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -106,6 +107,7 @@ fun TuningPanel(
     onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
     onApplyPreset: (ThemePreset) -> Unit,
     onResetDefaults: () -> Unit,
+    onOpenAbout: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -131,6 +133,13 @@ fun TuningPanel(
                 color = Color(0xFFEAF2FA)
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenAbout) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "关于与说明",
+                        tint = Color(0xFFAAB8C8)
+                    )
+                }
                 IconButton(onClick = onResetDefaults) {
                     Icon(
                         imageVector = Icons.Rounded.RestartAlt,

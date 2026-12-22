@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0)'
+        description: 'Release tag (e.g. v1.2.0)'
         required: true
         type: string
 
@@ -37,14 +37,14 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
 
-      - name: Build APK
-        run: ./gradlew assembleDebug
+      - name: Build signed Release APK
+        run: ./gradlew assembleRelease
 
       - name: Prepare versioned APK asset
         env:
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "AuraVU-${TAG_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "AuraVU-${TAG_NAME}.apk"
           echo "ASSET_NAME=AuraVU-${TAG_NAME}.apk" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
 

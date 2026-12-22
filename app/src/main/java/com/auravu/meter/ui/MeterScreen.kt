@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -60,6 +61,7 @@ import com.auravu.meter.model.MeterFrame
 import com.auravu.meter.model.MeterMode
 import com.auravu.meter.model.OrientationMode
 import com.auravu.meter.model.ThemePreset
+import com.auravu.meter.ui.components.AboutDialog
 import com.auravu.meter.ui.components.AnalogVuMeter
 import com.auravu.meter.ui.components.HybridDeckMeter
 import com.auravu.meter.ui.components.LufsMeter
@@ -86,10 +88,11 @@ fun MeterScreen(
 
     var hudVisible by remember { mutableStateOf(true) }
     var tuningOpen by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
 
-    // Auto-hide HUD after 5.5s when tuning panel is closed so desk mode looks like pure hardware
-    LaunchedEffect(hudVisible, tuningOpen) {
-        if (hudVisible && !tuningOpen) {
+    // Auto-hide HUD after 5.5s when tuning panel and about dialog are closed so desk mode looks like pure hardware
+    LaunchedEffect(hudVisible, tuningOpen, aboutOpen) {
+        if (hudVisible && !tuningOpen && !aboutOpen) {
             delay(5500)
             hudVisible = false
         }
@@ -135,6 +138,7 @@ fun MeterScreen(
                         onUpdate = onUpdateConfig,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
+                        onOpenAbout = { aboutOpen = true },
                         onClose = { tuningOpen = false },
                         modifier = Modifier
                             .width(340.dp)
@@ -170,6 +174,7 @@ fun MeterScreen(
                         onUpdate = onUpdateConfig,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
+                        onOpenAbout = { aboutOpen = true },
                         onClose = { tuningOpen = false },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -199,6 +204,7 @@ fun MeterScreen(
                     onUpdateConfig { it.copy(orientationMode = next) }
                 },
                 onResetPeaks = onResetPeaks,
+                onOpenAbout = { aboutOpen = true },
                 onOpenTuning = {
                     tuningOpen = true
                     hudVisible = true
@@ -215,6 +221,13 @@ fun MeterScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
+            )
+        }
+
+        if (aboutOpen) {
+            AboutDialog(
+                config = config,
+                onDismiss = { aboutOpen = false }
             )
         }
     }
@@ -368,6 +381,7 @@ private fun TopHudBar(
     onSelectMode: (MeterMode) -> Unit,
     onCycleOrientation: () -> Unit,
     onResetPeaks: () -> Unit,
+    onOpenAbout: () -> Unit,
     onOpenTuning: () -> Unit
 ) {
     Row(
@@ -497,6 +511,17 @@ private fun TopHudBar(
                     contentDescription = "效果调谐",
                     tint = config.activePrimary,
                     modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onOpenAbout,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "关于与说明",
+                    tint = Color(0xFFC2D0E0),
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
