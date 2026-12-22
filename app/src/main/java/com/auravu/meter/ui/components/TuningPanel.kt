@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.auravu.meter.model.ChannelMode
 import com.auravu.meter.model.MeterConfig
 import com.auravu.meter.model.OrientationMode
+import com.auravu.meter.model.ScopeDisplayMode
 import com.auravu.meter.model.ThemePreset
 import kotlin.math.roundToInt
 
@@ -440,6 +441,54 @@ private fun AudioAndDisplayTab(
             )
         }
     }
+
+    SectionLabel("LUFS 目标响度基准 (ITU-R BS.1770)")
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        listOf(-14f to "-14 流媒体", -16f to "-16 音乐", -23f to "-23 广播").forEach { (target, label) ->
+            FilterChip(
+                selected = kotlin.math.abs(config.lufsTarget - target) < 0.5f,
+                onClick = { onUpdate { it.copy(lufsTarget = target) } },
+                label = { Text(label, fontSize = 12.sp) }
+            )
+        }
+    }
+
+    SectionLabel("示波器显示模式 (Hi-Fi CRT)")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ScopeDisplayMode.entries.forEach { mode ->
+            FilterChip(
+                selected = config.scopeDisplayMode == mode,
+                onClick = { onUpdate { it.copy(scopeDisplayMode = mode) } },
+                label = { Text(mode.label, fontSize = 12.sp) }
+            )
+        }
+    }
+
+    TuningSlider(
+        label = "示波器时基窗口 (Timebase)",
+        valueText = "${config.scopeTimebaseMs.roundToInt()} ms",
+        value = config.scopeTimebaseMs,
+        range = 4f..32f,
+        accent = config.activePrimary,
+        onValueChange = { v -> onUpdate { it.copy(scopeTimebaseMs = v) } }
+    )
+
+    TuningSlider(
+        label = "示波器垂直倍率 (Vertical Gain)",
+        valueText = String.format("%.1fx", config.scopeGain),
+        value = config.scopeGain,
+        range = 0.5f..5.0f,
+        accent = config.activeMid,
+        onValueChange = { v -> onUpdate { it.copy(scopeGain = v) } }
+    )
 
     SectionLabel("屏幕方向 (竖屏 / 横屏)")
     Row(

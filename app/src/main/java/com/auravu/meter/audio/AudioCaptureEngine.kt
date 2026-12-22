@@ -18,12 +18,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
  * Captures real-time microphone audio via AudioRecord (stereo with graceful mono fallback),
- * computes stereo RMS/peak loudness and multi-band FFT spectrum, applies ballistics,
- * and streams MeterFrame snapshots at ~60fps.
+ * computes stereo RMS/peak loudness, multi-band FFT spectrum, ITU-R BS.1770 K-weighted LUFS,
+ * and zero-crossing stabilized stereo oscilloscope waveforms at ~60fps.
  */
 class AudioCaptureEngine(
     private val scope: CoroutineScope,
@@ -32,6 +33,8 @@ class AudioCaptureEngine(
     companion object {
         private const val SAMPLE_RATE = 44100
         private const val FFT_SIZE = 2048
+        private const val SCOPE_RING_SIZE = 2048
+        private const val SCOPE_OUTPUT_POINTS = 256
         private const val FRAME_SAMPLES = 735 // ~16.6ms @ 44.1kHz (~60fps)
     }
 
@@ -40,6 +43,7 @@ class AudioCaptureEngine(
 
     private val fft = FftProcessor(fftSize = FFT_SIZE, sampleRate = SAMPLE_RATE)
     private val ballistics = BallisticsEngine(initialBands = 20)
+    private val lufsProcessor = LufsProcessor(sampleRate = SAMPLE_RATE)
     private val demoGenerator = DemoSignalGenerator(sampleRate = SAMPLE_RATE)
 
     private var job: Job? = null
@@ -48,6 +52,9 @@ class AudioCaptureEngine(
 
     @Volatile
     private var micPermissionGranted = false
+
+    @Volatile
+    private var pendingReset = false
 
     fun setMicPermission(granted: Boolean) {
         val changed = micPermissionGranted != granted
@@ -77,6 +84,7 @@ class AudioCaptureEngine(
 
     fun resetPeaks() {
         ballistics.resetPeaks()
+        pendingReset = true
     }
 
     @SuppressLint("MissingPermission")
@@ -87,8 +95,14 @@ class AudioCaptureEngine(
         var activeRequestedStereo = false
 
         val ringMono = FloatArray(FFT_SIZE)
+        val ringLeft = FloatArray(SCOPE_RING_SIZE)
+        val ringRight = FloatArray(SCOPE_RING_SIZE)
         var ringPos = 0
+
         val fftWindow = FloatArray(FFT_SIZE)
+        val linearLeft = FloatArray(SCOPE_RING_SIZE)
+        val linearRight = FloatArray(SCOPE_RING_SIZE)
+
         val leftBlock = FloatArray(FRAME_SAMPLES)
         val rightBlock = FloatArray(FRAME_SAMPLES)
         var pcmShortBuffer = ShortArray(FRAME_SAMPLES * 2)
@@ -99,6 +113,11 @@ class AudioCaptureEngine(
 
         try {
             while (scope.isActive) {
+                if (pendingReset) {
+                    pendingReset = false
+                    lufsProcessor.reset()
+                }
+
                 val cfg = configProvider()
                 val shouldUseMic = micPermissionGranted && !cfg.demoMode
                 val wantsStereo = cfg.channelMode == ChannelMode.STEREO
@@ -129,13 +148,14 @@ class AudioCaptureEngine(
                 val isMicLive = activeRecorder != null &&
                     activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
 
-                if (isMicLive && activeRecorder != null) {
+                if (isMicLive) {
+                    val rec = activeRecorder!!
                     val channels = if (isHwStereo) 2 else 1
                     val samplesToRead = FRAME_SAMPLES * channels
                     if (pcmShortBuffer.size < samplesToRead) {
                         pcmShortBuffer = ShortArray(samplesToRead)
                     }
-                    val read = activeRecorder.read(pcmShortBuffer, 0, samplesToRead)
+                    val read = rec.read(pcmShortBuffer, 0, samplesToRead)
                     if (read > 0) {
                         val framesRead = read / channels
                         val count = minOf(framesRead, FRAME_SAMPLES)
@@ -148,7 +168,6 @@ class AudioCaptureEngine(
                             for (i in 0 until count) {
                                 val mono = pcmShortBuffer[i] / 32768f
                                 if (cfg.channelMode == ChannelMode.DUAL_SPREAD) {
-                                    // Gentle frequency-complementary decorrelation for twin-needle visual richness
                                     lpState += 0.14f * (mono - lpState)
                                     val hp = mono - lpState
                                     leftBlock[i] = (mono * 0.86f + lpState * 0.24f).coerceIn(-1f, 1f)
@@ -168,7 +187,6 @@ class AudioCaptureEngine(
                         continue
                     }
                 } else {
-                    // Demo signal or awaiting permission
                     demoGenerator.fillStereoBlock(leftBlock, rightBlock)
                     delay(16)
                 }
@@ -181,7 +199,6 @@ class AudioCaptureEngine(
                         rightBlock[i] = m
                     }
                 } else if (cfg.channelMode == ChannelMode.DUAL_SPREAD && isHwStereo) {
-                    // Keep stereo spread lively if hardware channels are nearly identical
                     for (i in 0 until FRAME_SAMPLES) {
                         val m = (leftBlock[i] + rightBlock[i]) * 0.5f
                         lpState += 0.14f * (m - lpState)
@@ -191,17 +208,25 @@ class AudioCaptureEngine(
                     }
                 }
 
-                // Push mixed audio into FFT circular buffer
+                // Push samples into FFT & Oscilloscope circular buffers
                 for (i in 0 until FRAME_SAMPLES) {
-                    ringMono[ringPos] = (leftBlock[i] + rightBlock[i]) * 0.5f
+                    val l = leftBlock[i]
+                    val r = rightBlock[i]
+                    ringLeft[ringPos] = l
+                    ringRight[ringPos] = r
+                    ringMono[ringPos] = (l + r) * 0.5f
                     ringPos = (ringPos + 1) % FFT_SIZE
                 }
 
-                // Linearize circular buffer for FFT
+                // Linearize circular buffers
                 val firstPart = FFT_SIZE - ringPos
                 System.arraycopy(ringMono, ringPos, fftWindow, 0, firstPart)
+                System.arraycopy(ringLeft, ringPos, linearLeft, 0, firstPart)
+                System.arraycopy(ringRight, ringPos, linearRight, 0, firstPart)
                 if (ringPos > 0) {
                     System.arraycopy(ringMono, 0, fftWindow, firstPart, ringPos)
+                    System.arraycopy(ringLeft, 0, linearLeft, firstPart, ringPos)
+                    System.arraycopy(ringRight, 0, linearRight, firstPart, ringPos)
                 }
 
                 val leftDb = computeRmsDb(leftBlock)
@@ -213,6 +238,19 @@ class AudioCaptureEngine(
                     lastBandCount = bandCount
                 }
                 val rawBandDb = fft.computeLogBandsDb(fftWindow, bandCount)
+
+                val lufsSnap = lufsProcessor.processBlock(
+                    left = leftBlock,
+                    right = rightBlock,
+                    inputGainDb = cfg.inputGainDb
+                )
+
+                val (scopeL, scopeR) = extractStabilizedScope(
+                    linearLeft = linearLeft,
+                    linearRight = linearRight,
+                    timebaseMs = cfg.scopeTimebaseMs,
+                    gainLinear = (10.0.pow(cfg.inputGainDb / 20.0) * cfg.scopeGain).toFloat()
+                )
 
                 val nowNs = System.nanoTime()
                 val dtSec = ((nowNs - lastTimestampNs) / 1_000_000_000.0).toFloat()
@@ -244,6 +282,14 @@ class AudioCaptureEngine(
                     bandPeaks = snap.bandPeaks,
                     bandTrails = snap.bandTrails,
                     bandCenterHz = cachedBandCenters,
+                    momentaryLufs = lufsSnap.momentaryLufs,
+                    shortTermLufs = lufsSnap.shortTermLufs,
+                    integratedLufs = lufsSnap.integratedLufs,
+                    loudnessRangeLu = lufsSnap.loudnessRangeLu,
+                    truePeakDb = lufsSnap.truePeakDb,
+                    lufsHistory = lufsSnap.history,
+                    scopeLeft = scopeL,
+                    scopeRight = scopeR,
                     isHardwareStereo = isHwStereo && isMicLive,
                     isCapturingMic = isMicLive,
                     isDemoSignal = !isMicLive
@@ -252,6 +298,53 @@ class AudioCaptureEngine(
         } finally {
             releaseRecorder(recorder)
         }
+    }
+
+    /**
+     * Extracts a rising-edge zero-crossing-triggered stereo waveform window
+     * resampled cleanly to [SCOPE_OUTPUT_POINTS] points.
+     */
+    private fun extractStabilizedScope(
+        linearLeft: FloatArray,
+        linearRight: FloatArray,
+        timebaseMs: Float,
+        gainLinear: Float
+    ): Pair<FloatArray, FloatArray> {
+        val windowSamples = ((timebaseMs.coerceIn(4f, 36f) / 1000f) * SAMPLE_RATE)
+            .toInt()
+            .coerceIn(160, SCOPE_RING_SIZE - 128)
+
+        val maxStart = SCOPE_RING_SIZE - windowSamples - 1
+        var triggerStart = maxStart / 2
+        val hysteresis = 0.008f
+        var armed = false
+
+        // Search rising-edge zero-crossing on mono sum for rock-steady waveform lock
+        val searchEnd = minOf(maxStart, SCOPE_RING_SIZE - windowSamples)
+        for (i in 4 until searchEnd) {
+            val m = (linearLeft[i] + linearRight[i]) * 0.5f
+            if (!armed) {
+                if (m < -hysteresis) armed = true
+            } else if (m >= 0f) {
+                triggerStart = i
+                break
+            }
+        }
+
+        val outL = FloatArray(SCOPE_OUTPUT_POINTS)
+        val outR = FloatArray(SCOPE_OUTPUT_POINTS)
+        val step = windowSamples.toFloat() / (SCOPE_OUTPUT_POINTS - 1)
+
+        for (p in 0 until SCOPE_OUTPUT_POINTS) {
+            val pos = triggerStart + p * step
+            val idx0 = pos.toInt().coerceIn(0, SCOPE_RING_SIZE - 2)
+            val frac = pos - idx0
+            val l = linearLeft[idx0] + (linearLeft[idx0 + 1] - linearLeft[idx0]) * frac
+            val r = linearRight[idx0] + (linearRight[idx0 + 1] - linearRight[idx0]) * frac
+            outL[p] = (l * gainLinear).coerceIn(-1.15f, 1.15f)
+            outR[p] = (r * gainLinear).coerceIn(-1.15f, 1.15f)
+        }
+        return outL to outR
     }
 
     @SuppressLint("MissingPermission")
@@ -284,13 +377,11 @@ class AudioCaptureEngine(
                         }
                         ar.release()
                     } catch (_: Exception) {
-                        // Try next source
                     }
                 }
             }
         }
 
-        // Fallback to Mono
         val monoMinBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -312,7 +403,6 @@ class AudioCaptureEngine(
                     }
                     ar.release()
                 } catch (_: Exception) {
-                    // Ignore and try next
                 }
             }
         }

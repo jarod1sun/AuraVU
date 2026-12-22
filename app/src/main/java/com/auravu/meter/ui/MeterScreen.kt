@@ -62,6 +62,8 @@ import com.auravu.meter.model.OrientationMode
 import com.auravu.meter.model.ThemePreset
 import com.auravu.meter.ui.components.AnalogVuMeter
 import com.auravu.meter.ui.components.HybridDeckMeter
+import com.auravu.meter.ui.components.LufsMeter
+import com.auravu.meter.ui.components.OscilloscopeMeter
 import com.auravu.meter.ui.components.SpectrumMeter
 import com.auravu.meter.ui.components.StereoLedMeter
 import com.auravu.meter.ui.components.TuningPanel
@@ -323,6 +325,24 @@ private fun MeterStage(
                     frame = frame,
                     config = config,
                     compact = false,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            MeterMode.LUFS -> {
+                LufsMeter(
+                    frame = frame,
+                    config = config,
+                    isLandscape = isLandscape,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            MeterMode.OSCILLOSCOPE -> {
+                OscilloscopeMeter(
+                    frame = frame,
+                    config = config,
+                    isLandscape = isLandscape,
                     modifier = Modifier.fillMaxSize()
                 )
             }

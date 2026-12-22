@@ -6,7 +6,15 @@ enum class MeterMode(val label: String, val shortLabel: String) {
     DUAL_VU("Hi-Fi 模拟 VU 表", "VU 表"),
     STEREO_LED("双声道 LED 电平柱", "LED 柱"),
     SPECTRUM("多频段频谱仪", "多频段"),
+    LUFS("LUFS 响度计", "LUFS"),
+    OSCILLOSCOPE("Hi-Fi 示波器", "示波器"),
     HYBRID("Hi-Fi 综合仪表台", "综合台")
+}
+
+enum class ScopeDisplayMode(val label: String) {
+    DUAL_SPLIT("波形 + 相位"),
+    WAVEFORM("双轨波形"),
+    XY_LISSAJOUS("X-Y 相位图")
 }
 
 enum class ChannelMode(val label: String) {
@@ -130,6 +138,10 @@ data class MeterConfig(
     val inputGainDb: Float = 8f,
     val bandCount: Int = 20,
     val vuDamping: Float = 0.72f,
+    val lufsTarget: Float = -14f,
+    val scopeDisplayMode: ScopeDisplayMode = ScopeDisplayMode.DUAL_SPLIT,
+    val scopeTimebaseMs: Float = 12f,
+    val scopeGain: Float = 1.6f,
     val glassReflection: Boolean = true,
     val keepScreenOn: Boolean = true,
     val showNumericReadout: Boolean = true,
@@ -195,6 +207,14 @@ data class MeterFrame(
     val bandPeaks: FloatArray = FloatArray(20),
     val bandTrails: FloatArray = FloatArray(20),
     val bandCenterHz: FloatArray = FloatArray(20),
+    val momentaryLufs: Float = -70f,
+    val shortTermLufs: Float = -70f,
+    val integratedLufs: Float = -70f,
+    val loudnessRangeLu: Float = 0f,
+    val truePeakDb: Float = -90f,
+    val lufsHistory: FloatArray = FloatArray(0),
+    val scopeLeft: FloatArray = FloatArray(0),
+    val scopeRight: FloatArray = FloatArray(0),
     val isHardwareStereo: Boolean = false,
     val isCapturingMic: Boolean = false,
     val isDemoSignal: Boolean = false
@@ -214,10 +234,18 @@ data class MeterFrame(
             rightPeakDb == other.rightPeakDb &&
             leftClip == other.leftClip &&
             rightClip == other.rightClip &&
+            momentaryLufs == other.momentaryLufs &&
+            shortTermLufs == other.shortTermLufs &&
+            integratedLufs == other.integratedLufs &&
+            loudnessRangeLu == other.loudnessRangeLu &&
+            truePeakDb == other.truePeakDb &&
             bands.contentEquals(other.bands) &&
             bandPeaks.contentEquals(other.bandPeaks) &&
             bandTrails.contentEquals(other.bandTrails) &&
             bandCenterHz.contentEquals(other.bandCenterHz) &&
+            lufsHistory.contentEquals(other.lufsHistory) &&
+            scopeLeft.contentEquals(other.scopeLeft) &&
+            scopeRight.contentEquals(other.scopeRight) &&
             isHardwareStereo == other.isHardwareStereo &&
             isCapturingMic == other.isCapturingMic &&
             isDemoSignal == other.isDemoSignal
@@ -226,8 +254,9 @@ data class MeterFrame(
     override fun hashCode(): Int {
         var result = leftNormalized.hashCode()
         result = 31 * result + rightNormalized.hashCode()
+        result = 31 * result + momentaryLufs.hashCode()
         result = 31 * result + bands.contentHashCode()
-        result = 31 * result + bandPeaks.contentHashCode()
+        result = 31 * result + scopeLeft.contentHashCode()
         return result
     }
 }

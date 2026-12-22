@@ -6,6 +6,7 @@ import com.auravu.meter.model.ChannelMode
 import com.auravu.meter.model.MeterConfig
 import com.auravu.meter.model.MeterMode
 import com.auravu.meter.model.OrientationMode
+import com.auravu.meter.model.ScopeDisplayMode
 import com.auravu.meter.model.ThemePreset
 
 class SettingsRepository(context: Context) {
@@ -27,6 +28,10 @@ class SettingsRepository(context: Context) {
         val orientationName = prefs.getString("orientation_mode", default.orientationMode.name)
         val orientationMode =
             OrientationMode.entries.find { it.name == orientationName } ?: default.orientationMode
+
+        val scopeModeName = prefs.getString("scope_display_mode", default.scopeDisplayMode.name)
+        val scopeDisplayMode =
+            ScopeDisplayMode.entries.find { it.name == scopeModeName } ?: default.scopeDisplayMode
 
         val bandCount = prefs.getInt("band_count", default.bandCount)
             .let { if (it in listOf(12, 20, 31)) it else default.bandCount }
@@ -56,6 +61,11 @@ class SettingsRepository(context: Context) {
             inputGainDb = prefs.getFloat("input_gain_db", default.inputGainDb).coerceIn(-12f, 30f),
             bandCount = bandCount,
             vuDamping = prefs.getFloat("vu_damping", default.vuDamping).coerceIn(0.2f, 1f),
+            lufsTarget = prefs.getFloat("lufs_target", default.lufsTarget).coerceIn(-24f, -8f),
+            scopeDisplayMode = scopeDisplayMode,
+            scopeTimebaseMs = prefs.getFloat("scope_timebase_ms", default.scopeTimebaseMs)
+                .coerceIn(4f, 32f),
+            scopeGain = prefs.getFloat("scope_gain", default.scopeGain).coerceIn(0.5f, 5.0f),
             glassReflection = prefs.getBoolean("glass_reflection", default.glassReflection),
             keepScreenOn = prefs.getBoolean("keep_screen_on", default.keepScreenOn),
             showNumericReadout = prefs.getBoolean("show_numeric_readout", default.showNumericReadout),
@@ -87,6 +97,10 @@ class SettingsRepository(context: Context) {
             .putFloat("input_gain_db", config.inputGainDb)
             .putInt("band_count", config.bandCount)
             .putFloat("vu_damping", config.vuDamping)
+            .putFloat("lufs_target", config.lufsTarget)
+            .putString("scope_display_mode", config.scopeDisplayMode.name)
+            .putFloat("scope_timebase_ms", config.scopeTimebaseMs)
+            .putFloat("scope_gain", config.scopeGain)
             .putBoolean("glass_reflection", config.glassReflection)
             .putBoolean("keep_screen_on", config.keepScreenOn)
             .putBoolean("show_numeric_readout", config.showNumericReadout)
