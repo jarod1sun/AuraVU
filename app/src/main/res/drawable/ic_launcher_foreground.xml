@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dial arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,66 A34,34 0 0,1 69,43"
+        android:strokeWidth="3.5"
+        android:strokeColor="#56C8FF"
+        android:strokeLineCap="round" />
+    <!-- Red overload arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M69,43 A34,34 0 0,1 84,66"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FF3B4E"
+        android:strokeLineCap="round" />
+    <!-- VU Needle -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,78 L69,36"
+        android:strokeWidth="3.2"
+        android:strokeColor="#F4F8FF"
+        android:strokeLineCap="round" />
+    <!-- Pivot cap -->
+    <path
+        android:fillColor="#D4A657"
+        android:pathData="M54,73 A5,5 0 1,0 54,83 A5,5 0 1,0 54,73 Z" />
+</vector>

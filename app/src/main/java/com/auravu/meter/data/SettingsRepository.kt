@@ -1,0 +1,96 @@
+package com.auravu.meter.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.auravu.meter.model.ChannelMode
+import com.auravu.meter.model.MeterConfig
+import com.auravu.meter.model.MeterMode
+import com.auravu.meter.model.OrientationMode
+import com.auravu.meter.model.ThemePreset
+
+class SettingsRepository(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("auravu_meter_settings", Context.MODE_PRIVATE)
+
+    fun load(): MeterConfig {
+        val default = MeterConfig()
+        val presetName = prefs.getString("theme_preset", default.themePreset.name)
+        val preset = ThemePreset.entries.find { it.name == presetName } ?: default.themePreset
+
+        val modeName = prefs.getString("meter_mode", default.meterMode.name)
+        val meterMode = MeterMode.entries.find { it.name == modeName } ?: default.meterMode
+
+        val channelName = prefs.getString("channel_mode", default.channelMode.name)
+        val channelMode = ChannelMode.entries.find { it.name == channelName } ?: default.channelMode
+
+        val orientationName = prefs.getString("orientation_mode", default.orientationMode.name)
+        val orientationMode =
+            OrientationMode.entries.find { it.name == orientationName } ?: default.orientationMode
+
+        val bandCount = prefs.getInt("band_count", default.bandCount)
+            .let { if (it in listOf(12, 20, 31)) it else default.bandCount }
+
+        return MeterConfig(
+            meterMode = meterMode,
+            channelMode = channelMode,
+            orientationMode = orientationMode,
+            themePreset = preset,
+            useCustomColors = prefs.getBoolean("use_custom_colors", default.useCustomColors),
+            dialBackgroundColor = prefs.getLong("dial_bg_color", preset.dialBackgroundColor),
+            primaryColor = prefs.getLong("primary_color", preset.primaryColor),
+            midColor = prefs.getLong("mid_color", preset.midColor),
+            peakColor = prefs.getLong("peak_color", preset.peakColor),
+            scaleColor = prefs.getLong("scale_color", preset.scaleColor),
+            needleColor = prefs.getLong("needle_color", preset.needleColor),
+            backlightIntensity = prefs.getFloat("backlight_intensity", default.backlightIntensity)
+                .coerceIn(0f, 1f),
+            attackMs = prefs.getFloat("attack_ms", default.attackMs).coerceIn(5f, 250f),
+            releaseMs = prefs.getFloat("release_ms", default.releaseMs).coerceIn(60f, 1600f),
+            peakHoldMs = prefs.getFloat("peak_hold_ms", default.peakHoldMs).coerceIn(0f, 3000f),
+            peakFallSpeed = prefs.getFloat("peak_fall_speed", default.peakFallSpeed)
+                .coerceIn(0.1f, 2.0f),
+            afterglow = prefs.getFloat("afterglow", default.afterglow).coerceIn(0f, 1f),
+            minDb = prefs.getFloat("min_db", default.minDb).coerceIn(-72f, -24f),
+            maxDb = prefs.getFloat("max_db", default.maxDb).coerceIn(-12f, 0f),
+            inputGainDb = prefs.getFloat("input_gain_db", default.inputGainDb).coerceIn(-12f, 30f),
+            bandCount = bandCount,
+            vuDamping = prefs.getFloat("vu_damping", default.vuDamping).coerceIn(0.2f, 1f),
+            glassReflection = prefs.getBoolean("glass_reflection", default.glassReflection),
+            keepScreenOn = prefs.getBoolean("keep_screen_on", default.keepScreenOn),
+            showNumericReadout = prefs.getBoolean("show_numeric_readout", default.showNumericReadout),
+            demoMode = prefs.getBoolean("demo_mode", default.demoMode)
+        )
+    }
+
+    fun save(config: MeterConfig) {
+        prefs.edit()
+            .putString("meter_mode", config.meterMode.name)
+            .putString("channel_mode", config.channelMode.name)
+            .putString("orientation_mode", config.orientationMode.name)
+            .putString("theme_preset", config.themePreset.name)
+            .putBoolean("use_custom_colors", config.useCustomColors)
+            .putLong("dial_bg_color", config.dialBackgroundColor)
+            .putLong("primary_color", config.primaryColor)
+            .putLong("mid_color", config.midColor)
+            .putLong("peak_color", config.peakColor)
+            .putLong("scale_color", config.scaleColor)
+            .putLong("needle_color", config.needleColor)
+            .putFloat("backlight_intensity", config.backlightIntensity)
+            .putFloat("attack_ms", config.attackMs)
+            .putFloat("release_ms", config.releaseMs)
+            .putFloat("peak_hold_ms", config.peakHoldMs)
+            .putFloat("peak_fall_speed", config.peakFallSpeed)
+            .putFloat("afterglow", config.afterglow)
+            .putFloat("min_db", config.minDb)
+            .putFloat("max_db", config.maxDb)
+            .putFloat("input_gain_db", config.inputGainDb)
+            .putInt("band_count", config.bandCount)
+            .putFloat("vu_damping", config.vuDamping)
+            .putBoolean("glass_reflection", config.glassReflection)
+            .putBoolean("keep_screen_on", config.keepScreenOn)
+            .putBoolean("show_numeric_readout", config.showNumericReadout)
+            .putBoolean("demo_mode", config.demoMode)
+            .apply()
+    }
+}
