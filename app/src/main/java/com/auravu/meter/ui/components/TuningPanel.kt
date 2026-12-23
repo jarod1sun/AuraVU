@@ -22,12 +22,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -53,6 +56,8 @@ import com.auravu.meter.model.MeterConfig
 import com.auravu.meter.model.OrientationMode
 import com.auravu.meter.model.ScopeDisplayMode
 import com.auravu.meter.model.ThemePreset
+import com.auravu.meter.viewmodel.CalibrationPhase
+import com.auravu.meter.viewmodel.CalibrationState
 import kotlin.math.roundToInt
 
 private val DIAL_BG_SWATCHES = listOf(
@@ -107,9 +112,13 @@ private val SCALE_COLOR_SWATCHES = listOf(
 @Composable
 fun TuningPanel(
     config: MeterConfig,
+    calibrationState: CalibrationState,
     onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
     onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
     onFlushConfig: () -> Unit,
+    onCalibrateReference: () -> Unit,
+    onCalibrateNoiseFloor: () -> Unit,
+    onRestoreCalibration: () -> Unit,
     onApplyPreset: (ThemePreset) -> Unit,
     onResetDefaults: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -214,9 +223,13 @@ fun TuningPanel(
                 )
                 2 -> AudioAndDisplayTab(
                     config = config,
+                    calibrationState = calibrationState,
                     onUpdate = onUpdate,
                     onUpdateSlider = onUpdateSlider,
-                    onFlushConfig = onFlushConfig
+                    onFlushConfig = onFlushConfig,
+                    onCalibrateReference = onCalibrateReference,
+                    onCalibrateNoiseFloor = onCalibrateNoiseFloor,
+                    onRestoreCalibration = onRestoreCalibration
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -438,10 +451,87 @@ private fun BallisticsTab(
 @Composable
 private fun AudioAndDisplayTab(
     config: MeterConfig,
+    calibrationState: CalibrationState,
     onUpdate: ((MeterConfig) -> MeterConfig) -> Unit,
     onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
-    onFlushConfig: () -> Unit
+    onFlushConfig: () -> Unit,
+    onCalibrateReference: () -> Unit,
+    onCalibrateNoiseFloor: () -> Unit,
+    onRestoreCalibration: () -> Unit
 ) {
+    // Quick Calibration Card
+    val isBusy = calibrationState.phase != CalibrationPhase.IDLE
+    val hasSavedCal = config.lastCalibratedGainDb != null || config.lastCalibratedMinDb != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0x22FFFFFF))
+            .border(1.dp, config.activePrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "麦克风快速校准（适配不同手机与桌面距离）",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = config.activePrimary
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onCalibrateReference,
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEAF2FA))
+            ) {
+                Text(
+                    text = if (calibrationState.phase == CalibrationPhase.SAMPLING_REFERENCE) "采样中…" else "一键校准 0 VU",
+                    fontSize = 11.sp
+                )
+            }
+            OutlinedButton(
+                onClick = onCalibrateNoiseFloor,
+                enabled = !isBusy,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEAF2FA))
+            ) {
+                Text(
+                    text = if (calibrationState.phase == CalibrationPhase.SAMPLING_NOISE_FLOOR) "采样中…" else "标定环境底噪",
+                    fontSize = 11.sp
+                )
+            }
+        }
+        if (hasSavedCal) {
+            val savedSummary = buildString {
+                config.lastCalibratedGainDb?.let { append(String.format("增益 %+.0fdB", it)) }
+                if (config.lastCalibratedGainDb != null && config.lastCalibratedMinDb != null) append(" / ")
+                config.lastCalibratedMinDb?.let { append("底噪 ${it.roundToInt()}dB") }
+            }
+            OutlinedButton(
+                onClick = onRestoreCalibration,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = config.activeMid)
+            ) {
+                Text("恢复上次校准值 ($savedSummary)", fontSize = 11.sp)
+            }
+        }
+        calibrationState.message?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 11.sp,
+                color = config.activeMid
+            )
+        }
+    }
+
     TuningSlider(
         label = "麦克风输入增益 / 灵敏度",
         valueText = String.format("%+.0f dB", config.inputGainDb),
@@ -573,6 +663,20 @@ private fun AudioAndDisplayTab(
             )
         }
     }
+
+    ToggleRow(
+        title = "桌面省电模式 (30fps + 静音休眠)",
+        subtitle = "长时间放置于功放旁时显著降低功耗与发热",
+        checked = config.powerSaverMode,
+        onCheckedChange = { c -> onUpdate { it.copy(powerSaverMode = c) } }
+    )
+
+    ToggleRow(
+        title = "极简纯净表盘",
+        subtitle = "隐藏数字读数与辅助角标，呈现纯物理表盘质感",
+        checked = config.cleanMinimalUi,
+        onCheckedChange = { c -> onUpdate { it.copy(cleanMinimalUi = c) } }
+    )
 
     ToggleRow(
         title = "桌面模式屏幕常亮",

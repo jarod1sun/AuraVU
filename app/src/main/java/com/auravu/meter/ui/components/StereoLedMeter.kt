@@ -88,7 +88,7 @@ fun StereoLedMeter(
         if (isLandscape) {
             // Horizontal wide Hi-Fi rack LED bars (L on top, dB ruler center, R on bottom)
             val labelColW = (w * 0.085f).coerceIn(48f, 92f)
-            val readoutColW = if (config.showNumericReadout) (w * 0.135f).coerceIn(84f, 150f) else pad
+            val readoutColW = if (config.effectiveShowReadout) (w * 0.135f).coerceIn(84f, 150f) else pad
             val barLeft = pad + labelColW
             val barWidth = (w - barLeft - readoutColW - pad).coerceAtLeast(60f)
             val rulerH = (h * 0.14f).coerceIn(24f, 44f)
@@ -165,7 +165,7 @@ fun StereoLedMeter(
                 }
 
                 // Numeric dB readout + clip LED
-                if (config.showNumericReadout) {
+                if (config.effectiveShowReadout) {
                     val rx = barLeft + barWidth + readoutColW * 0.55f
                     textPaint.textSize = (barH * 0.30f).coerceIn(18f, 30f)
                     textPaint.color = (if (clip) peak else scaleColor).toArgb()
@@ -208,7 +208,7 @@ fun StereoLedMeter(
         } else {
             // Portrait vertical studio twin-column LED meters with center dB scale
             val topHeaderH = (h * 0.085f).coerceIn(36f, 64f)
-            val bottomFooterH = if (config.showNumericReadout) (h * 0.095f).coerceIn(44f, 76f) else pad
+            val bottomFooterH = if (config.effectiveShowReadout) (h * 0.095f).coerceIn(44f, 76f) else pad
             val barTop = pad + topHeaderH
             val barHeight = (h - barTop - bottomFooterH - pad).coerceAtLeast(100f)
 
@@ -285,7 +285,7 @@ fun StereoLedMeter(
                     }
                 }
 
-                if (config.showNumericReadout) {
+                if (config.effectiveShowReadout) {
                     textPaint.textSize = (bottomFooterH * 0.36f).coerceIn(18f, 28f)
                     textPaint.color = (if (clip) peak else scaleColor).toArgb()
                     val dbText = if (db <= -88f) "-∞ dB" else String.format("%+.1f dB", db)

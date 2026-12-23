@@ -186,12 +186,12 @@ fun AnalogVuMeter(
             val startAngleDeg = -90f - sweepHalfDeg
             val totalSweepDeg = sweepHalfDeg * 2f
 
-            // Compute pivot cleanly so the full arc fits comfortably in both wide and tall panels
-            val maxRadiusByWidth = (innerW * 0.44f) / sin(Math.toRadians(sweepHalfDeg.toDouble())).toFloat()
-            val maxRadiusByHeight = innerH * 0.96f
-            val arcRadius = min(maxRadiusByWidth, maxRadiusByHeight)
+            // Compute pivot anchored cleanly at the metallic cap so needle never detaches at any aspect ratio
             val pivotX = innerLeft + innerW * 0.5f
-            val pivotY = innerTop + innerH * 0.22f + arcRadius
+            val pivotY = innerTop + innerH * 0.95f
+            val maxRadiusByWidth = (innerW * 0.39f) / sin(Math.toRadians(sweepHalfDeg.toDouble())).toFloat()
+            val maxRadiusByHeight = innerH * 0.71f
+            val arcRadius = min(maxRadiusByWidth, maxRadiusByHeight)
             val pivot = Offset(pivotX, pivotY)
 
             val overloadStartFraction = 0.74f // 0 VU position (~74% of scale)
@@ -326,14 +326,16 @@ fun AnalogVuMeter(
                 vuTitlePaint
             )
 
-            subPaint.textSize = (min(innerW, innerH) * 0.052f).coerceIn(16f, 28f)
-            subPaint.color = scaleColor.copy(alpha = 0.62f).toArgb()
-            drawContext.canvas.nativeCanvas.drawText(
-                channelLabel,
-                innerLeft + innerW * 0.13f,
-                innerTop + innerH * 0.14f,
-                subPaint
-            )
+            if (!config.cleanMinimalUi) {
+                subPaint.textSize = (min(innerW, innerH) * 0.052f).coerceIn(16f, 28f)
+                subPaint.color = scaleColor.copy(alpha = 0.62f).toArgb()
+                drawContext.canvas.nativeCanvas.drawText(
+                    channelLabel,
+                    innerLeft + innerW * 0.13f,
+                    innerTop + innerH * 0.14f,
+                    subPaint
+                )
+            }
 
             // 6. PEAK / CLIP LED indicator in top-right corner
             val ledCenter = Offset(innerLeft + innerW * 0.88f, innerTop + innerH * 0.12f)
@@ -359,14 +361,16 @@ fun AnalogVuMeter(
                 radius = ledRadius * 0.35f,
                 center = ledCenter - Offset(ledRadius * 0.25f, ledRadius * 0.25f)
             )
-            subPaint.textSize = (min(innerW, innerH) * 0.036f).coerceIn(13f, 20f)
-            subPaint.color = (if (isClipping) peakColor else scaleColor.copy(alpha = 0.45f)).toArgb()
-            drawContext.canvas.nativeCanvas.drawText(
-                "PEAK",
-                ledCenter.x,
-                ledCenter.y + ledRadius * 2.5f,
-                subPaint
-            )
+            if (!config.cleanMinimalUi) {
+                subPaint.textSize = (min(innerW, innerH) * 0.036f).coerceIn(13f, 20f)
+                subPaint.color = (if (isClipping) peakColor else scaleColor.copy(alpha = 0.45f)).toArgb()
+                drawContext.canvas.nativeCanvas.drawText(
+                    "PEAK",
+                    ledCenter.x,
+                    ledCenter.y + ledRadius * 2.5f,
+                    subPaint
+                )
+            }
 
             // 7. Peak-hold floating arc indicator dot
             if (peakNormalized > 0.02f) {
@@ -479,7 +483,7 @@ fun AnalogVuMeter(
             )
 
             // 11. Optional numeric dBFS / Peak readout along bottom corners
-            if (config.showNumericReadout) {
+            if (config.effectiveShowReadout) {
                 val readoutSize = (min(innerW, innerH) * 0.048f).coerceIn(15f, 26f)
                 subPaint.textSize = readoutSize
                 subPaint.color = scaleColor.copy(alpha = 0.85f).toArgb()

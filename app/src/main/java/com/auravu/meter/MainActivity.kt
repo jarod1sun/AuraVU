@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
             AuraVuTheme {
                 val config by viewModel.config.collectAsStateWithLifecycle()
                 val frame by viewModel.frame.collectAsStateWithLifecycle()
+                val calibrationState by viewModel.calibrationState.collectAsStateWithLifecycle()
                 val micGranted by viewModel.micPermissionGranted.collectAsStateWithLifecycle()
 
                 LaunchedEffect(config.keepScreenOn) {
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 MeterScreen(
                     config = config,
                     frame = frame,
+                    calibrationState = calibrationState,
                     micPermissionGranted = micGranted,
                     onRequestMicPermission = {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -79,6 +81,12 @@ class MainActivity : ComponentActivity() {
                     onUpdateConfig = { transform -> viewModel.updateConfig(immediate = true, transform = transform) },
                     onUpdateSlider = { transform -> viewModel.updateConfig(immediate = false, transform = transform) },
                     onFlushConfig = viewModel::flushConfigSync,
+                    onCalibrateReference = viewModel::calibrateReferenceLevel,
+                    onCalibrateNoiseFloor = viewModel::calibrateNoiseFloor,
+                    onRestoreCalibration = viewModel::restoreLastCalibration,
+                    onShareScreenshot = {
+                        com.auravu.meter.ui.ShareHelper.captureAndShare(this@MainActivity)
+                    },
                     onApplyPreset = viewModel::applyPreset,
                     onResetPeaks = viewModel::resetPeaks,
                     onResetDefaults = viewModel::resetDefaults

@@ -8,6 +8,7 @@ import android.os.Process
 import com.auravu.meter.model.ChannelMode
 import com.auravu.meter.model.MeterConfig
 import com.auravu.meter.model.MeterFrame
+import com.auravu.meter.model.MeterMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,8 +24,8 @@ import kotlin.math.sqrt
 
 /**
  * Captures real-time microphone audio via AudioRecord (stereo with graceful mono fallback),
- * computes stereo RMS/peak loudness, multi-band FFT spectrum, ITU-R BS.1770 K-weighted LUFS,
- * and zero-crossing stabilized stereo oscilloscope waveforms at ~60fps.
+ * computes stereo RMS/peak loudness, mode-aware multi-band FFT spectrum, ITU-R BS.1770 LUFS,
+ * and Schmitt-triggered oscilloscope waveforms with Power Saver 30fps + silence sleep gating.
  */
 class AudioCaptureEngine(
     private val scope: CoroutineScope,
@@ -36,6 +37,7 @@ class AudioCaptureEngine(
         private const val SCOPE_RING_SIZE = 2048
         private const val SCOPE_OUTPUT_POINTS = 256
         private const val FRAME_SAMPLES = 735 // ~16.6ms @ 44.1kHz (~60fps)
+        private const val SILENCE_SLEEP_AFTER_SEC = 3.0f
     }
 
     private val _frames = MutableStateFlow(MeterFrame())
@@ -107,22 +109,26 @@ class AudioCaptureEngine(
         val rightBlock = FloatArray(FRAME_SAMPLES)
         var pcmShortBuffer = ShortArray(FRAME_SAMPLES * 2)
 
-        // Subtle single-pole filters for dual-mono stereo spread mode on single-mic devices
         var lpState = 0f
         var lastTimestampNs = System.nanoTime()
+        var silentElapsedSec = 0f
+        var tickCounter = 0L
+
+        var lastLufsSnap = LufsProcessor.Snapshot(-70f, -70f, -70f, 0f, -90f, FloatArray(0))
+        var emptyBandsDb = FloatArray(20) { -100f }
 
         try {
             while (scope.isActive) {
                 if (pendingReset) {
                     pendingReset = false
                     lufsProcessor.reset()
+                    lastLufsSnap = LufsProcessor.Snapshot(-70f, -70f, -70f, 0f, -90f, FloatArray(0))
                 }
 
                 val cfg = configProvider()
                 val shouldUseMic = micPermissionGranted && !cfg.demoMode
                 val wantsStereo = cfg.channelMode == ChannelMode.STEREO
 
-                // Reconfigure AudioRecord only if mic mode or stereo preference changed
                 if (shouldUseMic != activeUseMic || (shouldUseMic && wantsStereo != activeRequestedStereo)) {
                     releaseRecorder(recorder)
                     recorder = null
@@ -188,7 +194,7 @@ class AudioCaptureEngine(
                     }
                 } else {
                     demoGenerator.fillStereoBlock(leftBlock, rightBlock)
-                    delay(16)
+                    delay(if (cfg.powerSaverMode) 32 else 16)
                 }
 
                 // Channel mode post-processing
@@ -208,7 +214,7 @@ class AudioCaptureEngine(
                     }
                 }
 
-                // Push samples into FFT & Oscilloscope circular buffers
+                // Always keep ring buffers current so switching modes or waking from silence is instant
                 for (i in 0 until FRAME_SAMPLES) {
                     val l = leftBlock[i]
                     val r = rightBlock[i]
@@ -218,44 +224,90 @@ class AudioCaptureEngine(
                     ringPos = (ringPos + 1) % FFT_SIZE
                 }
 
-                // Linearize circular buffers
-                val firstPart = FFT_SIZE - ringPos
-                System.arraycopy(ringMono, ringPos, fftWindow, 0, firstPart)
-                System.arraycopy(ringLeft, ringPos, linearLeft, 0, firstPart)
-                System.arraycopy(ringRight, ringPos, linearRight, 0, firstPart)
-                if (ringPos > 0) {
-                    System.arraycopy(ringMono, 0, fftWindow, firstPart, ringPos)
-                    System.arraycopy(ringLeft, 0, linearLeft, firstPart, ringPos)
-                    System.arraycopy(ringRight, 0, linearRight, firstPart, ringPos)
-                }
-
                 val leftDb = computeRmsDb(leftBlock)
                 val rightDb = computeRmsDb(rightBlock)
+                val rawAmbientDb = maxOf(leftDb, rightDb)
+
+                val nowNs = System.nanoTime()
+                val dtSec = ((nowNs - lastTimestampNs) / 1_000_000_000.0).toFloat()
+                    .coerceIn(0.004f, 0.12f)
+
+                // Silence idle detection for Power Saver mode
+                val effectiveLevelDb = rawAmbientDb + cfg.inputGainDb
+                if (cfg.powerSaverMode && effectiveLevelDb < cfg.minDb - 5f) {
+                    silentElapsedSec = (silentElapsedSec + dtSec).coerceAtMost(30f)
+                } else {
+                    silentElapsedSec = 0f
+                }
+                val isIdleSleeping = cfg.powerSaverMode && silentElapsedSec >= SILENCE_SLEEP_AFTER_SEC
+
+                tickCounter++
+                // In Power Saver mode: throttle live rendering to 30fps (skip every other mic block),
+                // and when silent-sleeping, throttle to ~10fps idle watch.
+                if (isMicLive && cfg.powerSaverMode) {
+                    val skipMod = if (isIdleSleeping) 6L else 2L
+                    if (tickCounter % skipMod != 0L) {
+                        // Still feed LUFS processor when on LUFS mode so integrated timing stays exact
+                        if (cfg.meterMode == MeterMode.LUFS && !isIdleSleeping) {
+                            lastLufsSnap = lufsProcessor.processBlock(leftBlock, rightBlock, cfg.inputGainDb)
+                        }
+                        continue
+                    }
+                }
+
+                lastTimestampNs = nowNs
+
+                // Mode-aware DSP: skip unused heavy transforms to reduce CPU heat & battery drain
+                val needsFft = !isIdleSleeping &&
+                    (cfg.meterMode == MeterMode.SPECTRUM || cfg.meterMode == MeterMode.HYBRID)
+                val needsLufs = !isIdleSleeping && cfg.meterMode == MeterMode.LUFS
+                val needsScope = !isIdleSleeping && cfg.meterMode == MeterMode.OSCILLOSCOPE
 
                 val bandCount = cfg.bandCount.coerceIn(8, 31)
                 if (bandCount != lastBandCount) {
                     cachedBandCenters = fft.computeBandCenters(bandCount)
+                    emptyBandsDb = FloatArray(bandCount) { -100f }
                     lastBandCount = bandCount
                 }
-                val rawBandDb = fft.computeLogBandsDb(fftWindow, bandCount)
 
-                val lufsSnap = lufsProcessor.processBlock(
-                    left = leftBlock,
-                    right = rightBlock,
-                    inputGainDb = cfg.inputGainDb
-                )
+                val rawBandDb = if (needsFft) {
+                    val firstPart = FFT_SIZE - ringPos
+                    System.arraycopy(ringMono, ringPos, fftWindow, 0, firstPart)
+                    if (ringPos > 0) {
+                        System.arraycopy(ringMono, 0, fftWindow, firstPart, ringPos)
+                    }
+                    fft.computeLogBandsDb(fftWindow, bandCount)
+                } else {
+                    emptyBandsDb
+                }
 
-                val (scopeL, scopeR) = extractStabilizedScope(
-                    linearLeft = linearLeft,
-                    linearRight = linearRight,
-                    timebaseMs = cfg.scopeTimebaseMs,
-                    gainLinear = (10.0.pow(cfg.inputGainDb / 20.0) * cfg.scopeGain).toFloat()
-                )
+                if (needsLufs) {
+                    lastLufsSnap = lufsProcessor.processBlock(
+                        left = leftBlock,
+                        right = rightBlock,
+                        inputGainDb = cfg.inputGainDb
+                    )
+                }
 
-                val nowNs = System.nanoTime()
-                val dtSec = ((nowNs - lastTimestampNs) / 1_000_000_000.0).toFloat()
-                    .coerceIn(0.004f, 0.08f)
-                lastTimestampNs = nowNs
+                val (scopeL, scopeR) = if (needsScope) {
+                    val firstPart = SCOPE_RING_SIZE - ringPos
+                    System.arraycopy(ringLeft, ringPos, linearLeft, 0, firstPart)
+                    System.arraycopy(ringRight, ringPos, linearRight, 0, firstPart)
+                    if (ringPos > 0) {
+                        System.arraycopy(ringLeft, 0, linearLeft, firstPart, ringPos)
+                        System.arraycopy(ringRight, 0, linearRight, firstPart, ringPos)
+                    }
+                    ScopeTrigger.extractStabilizedWindow(
+                        linearLeft = linearLeft,
+                        linearRight = linearRight,
+                        sampleRate = SAMPLE_RATE,
+                        timebaseMs = cfg.scopeTimebaseMs,
+                        gainLinear = (10.0.pow(cfg.inputGainDb / 20.0) * cfg.scopeGain).toFloat(),
+                        outputPoints = SCOPE_OUTPUT_POINTS
+                    )
+                } else {
+                    FloatArray(0) to FloatArray(0)
+                }
 
                 val snap = ballistics.step(
                     rawLeftDb = leftDb,
@@ -274,6 +326,7 @@ class AudioCaptureEngine(
                     rightTrailNormalized = snap.rightTrailNormalized,
                     leftDb = snap.leftDb,
                     rightDb = snap.rightDb,
+                    rawAmbientDb = rawAmbientDb,
                     leftPeakDb = snap.leftPeakDb,
                     rightPeakDb = snap.rightPeakDb,
                     leftClip = snap.leftClip,
@@ -282,69 +335,23 @@ class AudioCaptureEngine(
                     bandPeaks = snap.bandPeaks,
                     bandTrails = snap.bandTrails,
                     bandCenterHz = cachedBandCenters,
-                    momentaryLufs = lufsSnap.momentaryLufs,
-                    shortTermLufs = lufsSnap.shortTermLufs,
-                    integratedLufs = lufsSnap.integratedLufs,
-                    loudnessRangeLu = lufsSnap.loudnessRangeLu,
-                    truePeakDb = lufsSnap.truePeakDb,
-                    lufsHistory = lufsSnap.history,
+                    momentaryLufs = lastLufsSnap.momentaryLufs,
+                    shortTermLufs = lastLufsSnap.shortTermLufs,
+                    integratedLufs = lastLufsSnap.integratedLufs,
+                    loudnessRangeLu = lastLufsSnap.loudnessRangeLu,
+                    truePeakDb = lastLufsSnap.truePeakDb,
+                    lufsHistory = lastLufsSnap.history,
                     scopeLeft = scopeL,
                     scopeRight = scopeR,
                     isHardwareStereo = isHwStereo && isMicLive,
                     isCapturingMic = isMicLive,
-                    isDemoSignal = !isMicLive
+                    isDemoSignal = !isMicLive,
+                    isIdleSleeping = isIdleSleeping
                 )
             }
         } finally {
             releaseRecorder(recorder)
         }
-    }
-
-    /**
-     * Extracts a rising-edge zero-crossing-triggered stereo waveform window
-     * resampled cleanly to [SCOPE_OUTPUT_POINTS] points.
-     */
-    private fun extractStabilizedScope(
-        linearLeft: FloatArray,
-        linearRight: FloatArray,
-        timebaseMs: Float,
-        gainLinear: Float
-    ): Pair<FloatArray, FloatArray> {
-        val windowSamples = ((timebaseMs.coerceIn(4f, 36f) / 1000f) * SAMPLE_RATE)
-            .toInt()
-            .coerceIn(160, SCOPE_RING_SIZE - 128)
-
-        val maxStart = SCOPE_RING_SIZE - windowSamples - 1
-        var triggerStart = maxStart / 2
-        val hysteresis = 0.008f
-        var armed = false
-
-        // Search rising-edge zero-crossing on mono sum for rock-steady waveform lock
-        val searchEnd = minOf(maxStart, SCOPE_RING_SIZE - windowSamples)
-        for (i in 4 until searchEnd) {
-            val m = (linearLeft[i] + linearRight[i]) * 0.5f
-            if (!armed) {
-                if (m < -hysteresis) armed = true
-            } else if (m >= 0f) {
-                triggerStart = i
-                break
-            }
-        }
-
-        val outL = FloatArray(SCOPE_OUTPUT_POINTS)
-        val outR = FloatArray(SCOPE_OUTPUT_POINTS)
-        val step = windowSamples.toFloat() / (SCOPE_OUTPUT_POINTS - 1)
-
-        for (p in 0 until SCOPE_OUTPUT_POINTS) {
-            val pos = triggerStart + p * step
-            val idx0 = pos.toInt().coerceIn(0, SCOPE_RING_SIZE - 2)
-            val frac = pos - idx0
-            val l = linearLeft[idx0] + (linearLeft[idx0 + 1] - linearLeft[idx0]) * frac
-            val r = linearRight[idx0] + (linearRight[idx0 + 1] - linearRight[idx0]) * frac
-            outL[p] = (l * gainLinear).coerceIn(-1.15f, 1.15f)
-            outR[p] = (r * gainLinear).coerceIn(-1.15f, 1.15f)
-        }
-        return outL to outR
     }
 
     @SuppressLint("MissingPermission")

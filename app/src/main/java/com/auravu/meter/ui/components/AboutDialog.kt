@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -48,10 +49,12 @@ import com.auravu.meter.model.MeterConfig
 
 const val AURAVU_GITHUB_URL = "https://github.com/jarod1sun/AuraVU"
 const val AURAVU_RELEASES_URL = "https://github.com/jarod1sun/AuraVU/releases"
+const val AURAVU_AUTHOR_X_HANDLE = "@jarodsun"
+const val AURAVU_AUTHOR_X_URL = "https://x.com/jarodsun"
 
 /**
  * In-app About & User Guide dialog presenting version info, Hi-Fi meter mode
- * instructions, desktop calibration tips, and clickable GitHub repository/release links.
+ * instructions, desktop calibration tips, author X (@jarodsun), and GitHub links.
  */
 @Composable
 fun AboutDialog(
@@ -79,7 +82,7 @@ fun AboutDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 640.dp)
+                .heightIn(max = 660.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xF510151E))
                 .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(20.dp))
@@ -137,7 +140,7 @@ fun AboutDialog(
             HorizontalDivider(color = Color(0x22FFFFFF))
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Scrollable guide & GitHub links
+            // Scrollable guide & links
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
@@ -153,14 +156,14 @@ fun AboutDialog(
                 )
 
                 AboutSectionTitle("仪表模式与操作指南", accent)
-                GuideItem("沉浸桌面模式", "轻触表盘空白处可随时隐藏或呼出顶部控制栏，默认开启屏幕常亮，支持横竖屏自由切换与方向锁定。")
-                GuideItem("6 种专业表头", "模拟 VU 表、双声道 LED 电平柱、12/20/31 频段 FFT 频谱、LUFS 响度计（M/S/I/LRA/True Peak）、CRT 示波器（波形 + 45° X-Y 立体声相位图）与综合仪表台。")
-                GuideItem("桌面拾音调校", "打开右上角「调谐」图标可实时调整麦克风增益、底噪动态范围、淡入淡出阻尼、余晖拖尾与表头底色。若单麦手机希望双指针更有律动，可将声道模式设为「微差双表」。")
-                GuideItem("一键复位峰值", "点击顶部刷新按钮可重置峰值保持、过载灯以及 LUFS 积分响度（I）与 True Peak 统计。")
+                GuideItem("沉浸桌面 & 极简表盘", "轻触表盘空白处可隐藏/呼出顶部控制栏，支持横竖屏切换与屏幕常亮；在调谐台可开启「极简纯净表盘」隐藏数字角标，呈现纯物理表头观感。")
+                GuideItem("一键快速校准", "在调谐台「动态与设置」中提供「一键校准 0 VU」与「标定环境底噪」，自动匹配不同手机麦克风灵敏度并记住上次校准值。")
+                GuideItem("桌面省电模式", "长时间桌面放置可开启「桌面省电模式」，自动降帧至 30fps 并在静音 3 秒后休眠重计算以降低发热与耗电，有声音即瞬间唤醒。")
+                GuideItem("一键截图晒图", "点击顶部相机图标可自动隐藏顶部控制条，截取纯净仪表画面并直接呼出系统分享。")
 
-                AboutSectionTitle("开源仓库与版本更新", accent)
+                AboutSectionTitle("作者与开源仓库", accent)
 
-                // GitHub Repository Link Card
+                // Links Card: X (@jarodsun) + GitHub Repo + Releases
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -170,6 +173,67 @@ fun AboutDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Author X (@jarodsun)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openUrl(AURAVU_AUTHOR_X_URL) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AlternateEmail,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "作者 X (Twitter)",
+                                    color = Color(0xFFF2F7FC),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "$AURAVU_AUTHOR_X_HANDLE  ·  $AURAVU_AUTHOR_X_URL",
+                                    color = accent,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(AURAVU_AUTHOR_X_HANDLE))
+                                    Toast.makeText(context, "已复制 $AURAVU_AUTHOR_X_HANDLE", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "复制 X 账号",
+                                    tint = Color(0xFFB4C4D4),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "打开 X 主页",
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0x1EFFFFFF))
+
+                    // GitHub Repository
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -217,6 +281,7 @@ fun AboutDialog(
 
                     HorizontalDivider(color = Color(0x1EFFFFFF))
 
+                    // Releases Updates
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -259,7 +324,7 @@ fun AboutDialog(
                 }
 
                 Text(
-                    text = "版权所有 © 2026 jarod1sun · 采用 MIT License 开源（不含任何 GPL 组件）。",
+                    text = "版权所有 © 2026 jarod1sun ($AURAVU_AUTHOR_X_HANDLE) · MIT License（不含任何 GPL 组件）。",
                     color = Color(0xFF7D90A4),
                     fontSize = 11.sp
                 )

@@ -136,12 +136,16 @@ data class MeterConfig(
     val minDb: Float = -54f,
     val maxDb: Float = -2f,
     val inputGainDb: Float = 8f,
+    val lastCalibratedGainDb: Float? = null,
+    val lastCalibratedMinDb: Float? = null,
     val bandCount: Int = 20,
     val vuDamping: Float = 0.72f,
     val lufsTarget: Float = -14f,
     val scopeDisplayMode: ScopeDisplayMode = ScopeDisplayMode.DUAL_SPLIT,
     val scopeTimebaseMs: Float = 12f,
     val scopeGain: Float = 1.6f,
+    val powerSaverMode: Boolean = false,
+    val cleanMinimalUi: Boolean = false,
     val glassReflection: Boolean = true,
     val keepScreenOn: Boolean = true,
     val showNumericReadout: Boolean = true,
@@ -178,6 +182,9 @@ data class MeterConfig(
     val dynamicRangeSpan: Float
         get() = (maxDb - minDb).coerceAtLeast(12f)
 
+    val effectiveShowReadout: Boolean
+        get() = showNumericReadout && !cleanMinimalUi
+
     fun withPreset(preset: ThemePreset): MeterConfig = copy(
         themePreset = preset,
         useCustomColors = false,
@@ -199,6 +206,7 @@ data class MeterFrame(
     val rightTrailNormalized: Float = 0f,
     val leftDb: Float = -90f,
     val rightDb: Float = -90f,
+    val rawAmbientDb: Float = -90f,
     val leftPeakDb: Float = -90f,
     val rightPeakDb: Float = -90f,
     val leftClip: Boolean = false,
@@ -217,7 +225,8 @@ data class MeterFrame(
     val scopeRight: FloatArray = FloatArray(0),
     val isHardwareStereo: Boolean = false,
     val isCapturingMic: Boolean = false,
-    val isDemoSignal: Boolean = false
+    val isDemoSignal: Boolean = false,
+    val isIdleSleeping: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -230,6 +239,7 @@ data class MeterFrame(
             rightTrailNormalized == other.rightTrailNormalized &&
             leftDb == other.leftDb &&
             rightDb == other.rightDb &&
+            rawAmbientDb == other.rawAmbientDb &&
             leftPeakDb == other.leftPeakDb &&
             rightPeakDb == other.rightPeakDb &&
             leftClip == other.leftClip &&
@@ -248,7 +258,8 @@ data class MeterFrame(
             scopeRight.contentEquals(other.scopeRight) &&
             isHardwareStereo == other.isHardwareStereo &&
             isCapturingMic == other.isCapturingMic &&
-            isDemoSignal == other.isDemoSignal
+            isDemoSignal == other.isDemoSignal &&
+            isIdleSleeping == other.isIdleSleeping
     }
 
     override fun hashCode(): Int {

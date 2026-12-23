@@ -39,12 +39,16 @@ object MeterConfigCodec {
         setProperty("min_db", config.minDb.toString())
         setProperty("max_db", config.maxDb.toString())
         setProperty("input_gain_db", config.inputGainDb.toString())
+        config.lastCalibratedGainDb?.let { setProperty("last_cal_gain_db", it.toString()) }
+        config.lastCalibratedMinDb?.let { setProperty("last_cal_min_db", it.toString()) }
         setProperty("band_count", config.bandCount.toString())
         setProperty("vu_damping", config.vuDamping.toString())
         setProperty("lufs_target", config.lufsTarget.toString())
         setProperty("scope_display_mode", config.scopeDisplayMode.name)
         setProperty("scope_timebase_ms", config.scopeTimebaseMs.toString())
         setProperty("scope_gain", config.scopeGain.toString())
+        setProperty("power_saver_mode", config.powerSaverMode.toString())
+        setProperty("clean_minimal_ui", config.cleanMinimalUi.toString())
         setProperty("glass_reflection", config.glassReflection.toString())
         setProperty("keep_screen_on", config.keepScreenOn.toString())
         setProperty("show_numeric_readout", config.showNumericReadout.toString())
@@ -114,6 +118,10 @@ object MeterConfigCodec {
             maxDb = maxDb,
             inputGainDb = (props.getProperty("input_gain_db")?.toFloatOrNull()
                 ?: fallback.inputGainDb).coerceIn(-12f, 30f),
+            lastCalibratedGainDb = props.getProperty("last_cal_gain_db")?.toFloatOrNull()
+                ?.coerceIn(-12f, 30f),
+            lastCalibratedMinDb = props.getProperty("last_cal_min_db")?.toFloatOrNull()
+                ?.coerceIn(-72f, -24f),
             bandCount = bandCount,
             vuDamping = (props.getProperty("vu_damping")?.toFloatOrNull() ?: fallback.vuDamping)
                 .coerceIn(0.2f, 1f),
@@ -124,6 +132,10 @@ object MeterConfigCodec {
                 ?: fallback.scopeTimebaseMs).coerceIn(4f, 32f),
             scopeGain = (props.getProperty("scope_gain")?.toFloatOrNull() ?: fallback.scopeGain)
                 .coerceIn(0.5f, 5.0f),
+            powerSaverMode = props.getProperty("power_saver_mode")?.toBooleanStrictOrNull()
+                ?: fallback.powerSaverMode,
+            cleanMinimalUi = props.getProperty("clean_minimal_ui")?.toBooleanStrictOrNull()
+                ?: fallback.cleanMinimalUi,
             glassReflection = props.getProperty("glass_reflection")?.toBooleanStrictOrNull()
                 ?: fallback.glassReflection,
             keepScreenOn = props.getProperty("keep_screen_on")?.toBooleanStrictOrNull()
@@ -145,7 +157,6 @@ object MeterConfigCodec {
             fos.fd.sync()
         }
         if (!tmpFile.renameTo(file)) {
-            // Fallback copy if renameTo fails on an unusual filesystem
             tmpFile.copyTo(file, overwrite = true)
             tmpFile.delete()
         }

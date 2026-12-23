@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Tune
@@ -46,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,24 +71,32 @@ import com.auravu.meter.ui.components.OscilloscopeMeter
 import com.auravu.meter.ui.components.SpectrumMeter
 import com.auravu.meter.ui.components.StereoLedMeter
 import com.auravu.meter.ui.components.TuningPanel
+import com.auravu.meter.viewmodel.CalibrationState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun MeterScreen(
     config: MeterConfig,
     frame: MeterFrame,
+    calibrationState: CalibrationState,
     micPermissionGranted: Boolean,
     onRequestMicPermission: () -> Unit,
     onSelectMode: (MeterMode) -> Unit,
     onUpdateConfig: ((MeterConfig) -> MeterConfig) -> Unit,
     onUpdateSlider: ((MeterConfig) -> MeterConfig) -> Unit,
     onFlushConfig: () -> Unit,
+    onCalibrateReference: () -> Unit,
+    onCalibrateNoiseFloor: () -> Unit,
+    onRestoreCalibration: () -> Unit,
+    onShareScreenshot: () -> Unit,
     onApplyPreset: (ThemePreset) -> Unit,
     onResetPeaks: () -> Unit,
     onResetDefaults: () -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val uiScope = rememberCoroutineScope()
 
     var hudVisible by remember { mutableStateOf(true) }
     var tuningOpen by remember { mutableStateOf(false) }
@@ -116,7 +126,6 @@ fun MeterScreen(
             .padding(if (isLandscape) 10.dp else 12.dp)
     ) {
         if (isLandscape) {
-            // Landscape: Meters fill screen; when tuning opens, meters slide gracefully beside a right-side deck
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -137,9 +146,13 @@ fun MeterScreen(
                 ) {
                     TuningPanel(
                         config = config,
+                        calibrationState = calibrationState,
                         onUpdate = onUpdateConfig,
                         onUpdateSlider = onUpdateSlider,
                         onFlushConfig = onFlushConfig,
+                        onCalibrateReference = onCalibrateReference,
+                        onCalibrateNoiseFloor = onCalibrateNoiseFloor,
+                        onRestoreCalibration = onRestoreCalibration,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
                         onOpenAbout = { aboutOpen = true },
@@ -154,7 +167,6 @@ fun MeterScreen(
                 }
             }
         } else {
-            // Portrait: Meters fill screen; when tuning opens, live meters stay visible on top half!
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -178,9 +190,13 @@ fun MeterScreen(
                 ) {
                     TuningPanel(
                         config = config,
+                        calibrationState = calibrationState,
                         onUpdate = onUpdateConfig,
                         onUpdateSlider = onUpdateSlider,
                         onFlushConfig = onFlushConfig,
+                        onCalibrateReference = onCalibrateReference,
+                        onCalibrateNoiseFloor = onCalibrateNoiseFloor,
+                        onRestoreCalibration = onRestoreCalibration,
                         onApplyPreset = onApplyPreset,
                         onResetDefaults = onResetDefaults,
                         onOpenAbout = { aboutOpen = true },
@@ -216,6 +232,14 @@ fun MeterScreen(
                     onUpdateConfig { it.copy(orientationMode = next) }
                 },
                 onResetPeaks = onResetPeaks,
+                onShareScreenshot = {
+                    // Hide HUD momentarily so the shared photo is pure Hi-Fi meter glass
+                    hudVisible = false
+                    uiScope.launch {
+                        delay(140)
+                        onShareScreenshot()
+                    }
+                },
                 onOpenAbout = { aboutOpen = true },
                 onOpenTuning = {
                     tuningOpen = true
@@ -393,6 +417,7 @@ private fun TopHudBar(
     onSelectMode: (MeterMode) -> Unit,
     onCycleOrientation: () -> Unit,
     onResetPeaks: () -> Unit,
+    onShareScreenshot: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenTuning: () -> Unit
 ) {
@@ -408,13 +433,15 @@ private fun TopHudBar(
     ) {
         // Live input status badge
         val statusColor = when {
+            frame.isIdleSleeping -> Color(0xFF7FA6C9)
             frame.isCapturingMic -> Color(0xFF2EE58B)
             frame.isDemoSignal -> Color(0xFFFFB74D)
             else -> Color(0xFFFF5252)
         }
         val statusLabel = when {
-            frame.isCapturingMic && frame.isHardwareStereo -> "MIC 立体声"
-            frame.isCapturingMic -> "MIC 拾音"
+            frame.isIdleSleeping -> "省电待机"
+            frame.isCapturingMic && frame.isHardwareStereo -> if (config.powerSaverMode) "立体声·省电" else "MIC 立体声"
+            frame.isCapturingMic -> if (config.powerSaverMode) "拾音·省电" else "MIC 拾音"
             config.demoMode -> "演示信号"
             !micPermissionGranted -> "待授权"
             else -> "空闲"
@@ -486,22 +513,33 @@ private fun TopHudBar(
             }
         }
 
-        // Action icons: Peak Reset, Orientation Cycle, Effect Tuning
+        // Action icons: Share, Peak Reset, Orientation Cycle, Effect Tuning, About
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
+                onClick = onShareScreenshot,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoCamera,
+                    contentDescription = "截图分享",
+                    tint = Color(0xFFC2D0E0),
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            IconButton(
                 onClick = onResetPeaks,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "重置峰值",
                     tint = Color(0xFFC2D0E0),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
             IconButton(
                 onClick = onCycleOrientation,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ScreenRotation,
@@ -511,29 +549,29 @@ private fun TopHudBar(
                     } else {
                         config.activePrimary
                     },
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
             IconButton(
                 onClick = onOpenTuning,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Tune,
                     contentDescription = "效果调谐",
                     tint = config.activePrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(
                 onClick = onOpenAbout,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
                     contentDescription = "关于与说明",
                     tint = Color(0xFFC2D0E0),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }

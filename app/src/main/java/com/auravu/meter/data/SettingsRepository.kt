@@ -14,9 +14,6 @@ import java.io.File
  * Dual-layer synchronous settings repository:
  * 1. Primary: atomic fsync-ed Properties file under app filesDir (`auravu_config.properties`)
  * 2. Mirror: synchronous `SharedPreferences.commit()` backup
- *
- * This prevents parameter loss when Android kills the app immediately after
- * swiping away from Recents while async `SharedPreferences.apply()` writes are still queued.
  */
 class SettingsRepository(context: Context) {
 
@@ -27,10 +24,8 @@ class SettingsRepository(context: Context) {
     private val lock = Any()
 
     fun load(): MeterConfig = synchronized(lock) {
-        // 1. Prefer the atomic fsync-ed config file
         MeterConfigCodec.readFile(configFile)?.let { return it }
 
-        // 2. Fallback to SharedPreferences (migrates existing installs cleanly)
         if (prefs.all.isNotEmpty()) {
             val migrated = loadFromPrefs()
             try {
@@ -43,9 +38,6 @@ class SettingsRepository(context: Context) {
         return MeterConfig()
     }
 
-    /**
-     * Synchronously flushes [config] to both the atomic disk file and SharedPreferences.
-     */
     fun saveSync(config: MeterConfig) = synchronized(lock) {
         try {
             MeterConfigCodec.writeAtomic(configFile, config)
@@ -83,6 +75,13 @@ class SettingsRepository(context: Context) {
         val maxDb = prefs.getFloat("max_db", default.maxDb).coerceIn(-12f, 0f)
             .coerceAtLeast(minDb + 12f)
 
+        val calGain = if (prefs.contains("last_cal_gain_db")) {
+            prefs.getFloat("last_cal_gain_db", 0f).coerceIn(-12f, 30f)
+        } else null
+        val calMin = if (prefs.contains("last_cal_min_db")) {
+            prefs.getFloat("last_cal_min_db", -54f).coerceIn(-72f, -24f)
+        } else null
+
         return MeterConfig(
             meterMode = meterMode,
             channelMode = channelMode,
@@ -106,6 +105,8 @@ class SettingsRepository(context: Context) {
             minDb = minDb,
             maxDb = maxDb,
             inputGainDb = prefs.getFloat("input_gain_db", default.inputGainDb).coerceIn(-12f, 30f),
+            lastCalibratedGainDb = calGain,
+            lastCalibratedMinDb = calMin,
             bandCount = bandCount,
             vuDamping = prefs.getFloat("vu_damping", default.vuDamping).coerceIn(0.2f, 1f),
             lufsTarget = prefs.getFloat("lufs_target", default.lufsTarget).coerceIn(-24f, -8f),
@@ -113,6 +114,8 @@ class SettingsRepository(context: Context) {
             scopeTimebaseMs = prefs.getFloat("scope_timebase_ms", default.scopeTimebaseMs)
                 .coerceIn(4f, 32f),
             scopeGain = prefs.getFloat("scope_gain", default.scopeGain).coerceIn(0.5f, 5.0f),
+            powerSaverMode = prefs.getBoolean("power_saver_mode", default.powerSaverMode),
+            cleanMinimalUi = prefs.getBoolean("clean_minimal_ui", default.cleanMinimalUi),
             glassReflection = prefs.getBoolean("glass_reflection", default.glassReflection),
             keepScreenOn = prefs.getBoolean("keep_screen_on", default.keepScreenOn),
             showNumericReadout = prefs.getBoolean("show_numeric_readout", default.showNumericReadout),
@@ -141,12 +144,26 @@ class SettingsRepository(context: Context) {
         .putFloat("min_db", config.minDb)
         .putFloat("max_db", config.maxDb)
         .putFloat("input_gain_db", config.inputGainDb)
+        .apply {
+            if (config.lastCalibratedGainDb != null) {
+                putFloat("last_cal_gain_db", config.lastCalibratedGainDb)
+            } else {
+                remove("last_cal_gain_db")
+            }
+            if (config.lastCalibratedMinDb != null) {
+                putFloat("last_cal_min_db", config.lastCalibratedMinDb)
+            } else {
+                remove("last_cal_min_db")
+            }
+        }
         .putInt("band_count", config.bandCount)
         .putFloat("vu_damping", config.vuDamping)
         .putFloat("lufs_target", config.lufsTarget)
         .putString("scope_display_mode", config.scopeDisplayMode.name)
         .putFloat("scope_timebase_ms", config.scopeTimebaseMs)
         .putFloat("scope_gain", config.scopeGain)
+        .putBoolean("power_saver_mode", config.powerSaverMode)
+        .putBoolean("clean_minimal_ui", config.cleanMinimalUi)
         .putBoolean("glass_reflection", config.glassReflection)
         .putBoolean("keep_screen_on", config.keepScreenOn)
         .putBoolean("show_numeric_readout", config.showNumericReadout)

@@ -265,35 +265,37 @@ private fun WaveformScopePanel(
             }
 
             // Corner HUD telemetry inside CRT glass
-            val txtSize = (min(iw, ih) * 0.052f).coerceIn(15f, 24f)
-            labelPaint.textSize = txtSize
-            labelPaint.textAlign = Paint.Align.LEFT
-            labelPaint.color = config.activePrimary.toArgb()
-            drawContext.canvas.nativeCanvas.drawText(
-                if (isMono) "CH-M" else "CH-L",
-                innerRect.left + 12f,
-                innerRect.top + txtSize + 8f,
-                labelPaint
-            )
-            if (!isMono) {
-                labelPaint.color = config.activeMid.toArgb()
+            if (!config.cleanMinimalUi) {
+                val txtSize = (min(iw, ih) * 0.052f).coerceIn(15f, 24f)
+                labelPaint.textSize = txtSize
+                labelPaint.textAlign = Paint.Align.LEFT
+                labelPaint.color = config.activePrimary.toArgb()
                 drawContext.canvas.nativeCanvas.drawText(
-                    "CH-R",
+                    if (isMono) "CH-M" else "CH-L",
                     innerRect.left + 12f,
-                    innerRect.bottom - 12f,
+                    innerRect.top + txtSize + 8f,
+                    labelPaint
+                )
+                if (!isMono) {
+                    labelPaint.color = config.activeMid.toArgb()
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "CH-R",
+                        innerRect.left + 12f,
+                        innerRect.bottom - 12f,
+                        labelPaint
+                    )
+                }
+
+                labelPaint.textAlign = Paint.Align.RIGHT
+                labelPaint.color = config.activeScale.copy(alpha = 0.72f).toArgb()
+                val msPerDiv = config.scopeTimebaseMs / 10f
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format("%.1f ms/div  •  %.1fx", msPerDiv, config.scopeGain),
+                    innerRect.right - 12f,
+                    innerRect.top + txtSize + 8f,
                     labelPaint
                 )
             }
-
-            labelPaint.textAlign = Paint.Align.RIGHT
-            labelPaint.color = config.activeScale.copy(alpha = 0.72f).toArgb()
-            val msPerDiv = config.scopeTimebaseMs / 10f
-            drawContext.canvas.nativeCanvas.drawText(
-                String.format("%.1f ms/div  •  %.1fx", msPerDiv, config.scopeGain),
-                innerRect.right - 12f,
-                innerRect.top + txtSize + 8f,
-                labelPaint
-            )
 
             if (config.glassReflection) {
                 drawGlassSheen(innerRect.left, innerRect.top, iw, ih)
